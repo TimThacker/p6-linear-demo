@@ -1,3 +1,4 @@
 gridview          28dee52
-contingency-suite c225036
-data              contingency-suite gui/static/data/ctg/case118.json, SSO fields removed
+contingency-suite c225036 (with uncommitted changes)
+data              contingency-suite gui/static/data/ctg/case118_mixed.json, SSO fields removed
+viewer            docs/ctg.js and docs/index.html maintained here (from contingency-suite c225036)

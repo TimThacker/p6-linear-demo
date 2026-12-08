@@ -1,3 +1,5 @@
+// Demo copy of contingency-suite gui/static/ctg.js, extended for Part A: P6 bounding pairs over branches AND
+// generators (data: p6_mixed from scripts/export_ctg_viz_mixed.py), generator losses picked up pro rata.
 // Contingency viewer: replays P1, P6 first-contingency and P6 bounding-pair events on the DC
 // model the screening used, with the gridview renderer. Data: data/ctg/<case>.json, written by
 // scripts/export_ctg_viz.py.
@@ -11,8 +13,8 @@ const CASE = Q.get("case") || "case118";
 // event families per P6 assumption: the bounding pairs are a no-redispatch result, the first outages a
 // corrective-redispatch result; P1 involves no adjustment and appears under both
 const FAMILIES = {
-  p6: { label: "P6 bounding", assume: ["none"], hint: "Pairs of outages that set a worst-case flow on some line, with no adjustment between the outages. Every other pair is excluded by proof." },
-  p6_first: { label: "P6 first outages", assume: ["corrective"], hint: "Every first outage of a P6 event, with the corrective redispatch that secures all second outages (or the proof that none does)." },
+  p6: { label: "P6 bounding", assume: ["none"], hint: "Pairs of outages, of lines, transformers and generators, that set a worst-case flow on some line, with no adjustment between the outages. Every other pair is excluded by proof." },
+  p6_first: { label: "P6 first outages", assume: ["corrective"], hint: "Every branch first outage of a P6 event, with the corrective redispatch that secures all second outages (or the proof that none does). Generator first outages are not in this study yet." },
   p1: { label: "P1", assume: ["none", "corrective"], hint: "Single contingencies: one line, transformer, generator or shunt out. No adjustment is involved." },
 };
 const pct = (x) => (x === null || !isFinite(x) ? "–" : `${(100 * x).toFixed(0)} %`);
@@ -52,6 +54,14 @@ function inject(pf, u, k = null) { // flows after injections u (MW per bus), PTD
     return f + s;
   });
 }
+function genLoss(gs) { // injections (MW per bus) when units gs trip: the rest pick up pro rata to alpha
+  const u = new Array(nb).fill(0);
+  const lost = gs.reduce((s, g) => s + D.gens[g].pg, 0);
+  const asum = D.gens.reduce((s, g, i) => s + (gs.includes(i) ? 0 : g.alpha ?? 0), 0);
+  D.gens.forEach((g, i) => { if (!gs.includes(i) && asum > 0) u[g.bus] += lost * (g.alpha ?? 0) / asum; });
+  for (const g of gs) u[D.gens[g].bus] -= D.gens[g].pg;
+  return { u, lost };
+}
 const loadingOf = (pf, out = []) => pf.map((f, k) => (out.includes(k) ? 0 : Math.abs(f) / rate[k]));
 const maxLoading = (pf, out = []) => Math.max(...loadingOf(pf, out));
 const argmaxLoading = (pf, out = []) => { const l = loadingOf(pf, out); return l.indexOf(Math.max(...l)); };
@@ -67,8 +77,13 @@ function keyName(key) { // "branch:23-25:1", "machine:10:1"
   const k = { branch: "", transformer: "T ", machine: "Gen ", shunt: "Shunt ", bus: "Bus " }[kind] ?? "";
   return `${k}${loc.replace("-", "–")}${ckt !== "1" ? ` (${ckt})` : ""}`;
 }
+function genName(g) {
+  const G = D.gens[g], same = D.gens.filter((x) => x.bus === G.bus).length;
+  return `Gen ${busNo(G.bus)}${G.key?.endsWith(":slack") ? " (slack)" : same > 1 ? ` (${G.key?.split(":")[2]})` : ""}`;
+}
+const pairName = (e) => e.fam === "BB" ? `${brName(e.a)} → ${brName(e.b)}` : e.fam === "GB" ? `${genName(e.a)} → ${brName(e.b)}` : `${genName(e.a)} + ${genName(e.b)}`;
 function evName(e) {
-  if (fam === "p6") return `${brName(e.k)} → ${brName(e.j)}`;
+  if (fam === "p6") return pairName(e);
   if (fam === "p6_first") return brName(e.k);
   return e.k !== undefined ? brName(e.k) : keyName(e.key);
 }
@@ -88,6 +103,7 @@ function statusPill(e) {
   const sp = ssoPill(ssoOf(e));
   if (sp) pills.push(sp);
   if (fam === "p1" && e.bridge) pills.push(`<span class="pill">islands</span>`);
+  if (fam === "p6" && e.fam !== "BB") pills.push(`<span class="pill gen">${e.fam === "GB" ? "gen + line" : "2 gens"}</span>`);
   return pills.join(" ");
 }
 
@@ -112,11 +128,23 @@ function buildSteps(e) {
     return S;
   }
   if (fam === "p6") {
-    const { k, j } = e, m = e.criteria.map((c) => c.m);
-    const f1 = outage(base, k);
-    S.push({ chip: "Outage 1", title: `${brName(k)} out`, sub: worstSub(f1, [k]), pf: f1, out: [k], mark: m });
-    const f2 = outageAfter(f1, k, j);
-    S.push({ chip: "Outage 2", title: `${brName(j)} out, no adjustment`, sub: `${brName(m[0])} at ${pct(Math.abs(f2[m[0]]) / rate[m[0]])}: the certified worst case`, pf: f2, out: [k, j], mark: m });
+    const m = e.criteria.map((c) => c.m), cert = (f2) => `${brName(m[0])} at ${pct(Math.abs(f2[m[0]]) / rate[m[0]])}: the certified worst case`;
+    if (e.fam === "BB") {
+      const k = e.a, j = e.b, f1 = outage(base, k);
+      S.push({ chip: "Outage 1", title: `${brName(k)} out`, sub: worstSub(f1, [k]), pf: f1, out: [k], mark: m });
+      const f2 = outageAfter(f1, k, j);
+      S.push({ chip: "Outage 2", title: `${brName(j)} out, no adjustment`, sub: cert(f2), pf: f2, out: [k, j], mark: m });
+    } else if (e.fam === "GB") {
+      const { u, lost } = genLoss([e.a]), f1 = inject(base, u);
+      S.push({ chip: "Outage 1", title: `${genName(e.a)} trips`, sub: `${lost.toFixed(1)} MW lost, picked up by the other units pro rata · ${worstSub(f1, [])}`, pf: f1, out: [], mark: m, u });
+      const f2 = outage(f1, e.b);
+      S.push({ chip: "Outage 2", title: `${brName(e.b)} out, no adjustment`, sub: cert(f2), pf: f2, out: [e.b], mark: m, u });
+    } else {
+      const g1 = genLoss([e.a]), f1 = inject(base, g1.u);
+      S.push({ chip: "Outage 1", title: `${genName(e.a)} trips`, sub: `${g1.lost.toFixed(1)} MW lost, picked up by the other units pro rata · ${worstSub(f1, [])}`, pf: f1, out: [], mark: m, u: g1.u });
+      const g2 = genLoss([e.a, e.b]), f2 = inject(base, g2.u);
+      S.push({ chip: "Outage 2", title: `${genName(e.b)} trips too, no adjustment`, sub: cert(f2), pf: f2, out: [], mark: m, u: g2.u });
+    }
     S.push({ chip: "Verdict", verdict: true });
   } else if (fam === "p6_first") {
     const k = e.k, f1 = outage(base, k);
@@ -131,10 +159,8 @@ function buildSteps(e) {
       const f1 = e.bridge ? base.map((f, m) => (m === e.k ? 0 : f)) : outage(base, e.k);
       S.push({ chip: "Outage", title: `${brName(e.k)} out`, sub: e.bridge ? "A bridge: the outage islands part of the network (DC model shows the remaining flows unchanged)" : worstSub(f1, [e.k]), pf: f1, out: [e.k], mark: [argmaxLoading(f1, [e.k])] });
     } else if (e.kind === "machine" && e.gens?.length) {
-      const lost = e.gens.reduce((s, g) => s + D.gens[g].pg, 0);
-      const u = new Array(nb).fill(0); u[e.bus] = -lost; // the slack picks it up
-      const f1 = inject(base, u);
-      S.push({ chip: "Outage", title: `Generator at bus ${busNo(e.bus)} trips`, sub: `${lost.toFixed(1)} MW lost, picked up by the slack · ${worstSub(f1, [])}`, pf: f1, out: [], mark: [argmaxLoading(f1)], u: u.map((x) => x) });
+      const { u, lost } = genLoss(e.gens), f1 = inject(base, u);
+      S.push({ chip: "Outage", title: `Generator at bus ${busNo(e.bus)} trips`, sub: `${lost.toFixed(1)} MW lost, picked up by the other units pro rata · ${worstSub(f1, [])}`, pf: f1, out: [], mark: [argmaxLoading(f1)], u });
     } else {
       S.push({ chip: "Outage", title: `${keyName(e.key)} out`, sub: "No change in the DC model (shunts carry no real power)", pf: base, out: [], mark: [] });
     }
@@ -371,7 +397,8 @@ function renderList() {
     return `<button data-id="${e.id}" class="${ev?.id === e.id ? "on" : ""}"><span>${evName(e)}</span><span>${statusPill(e)}</span><span class="ld ${w > 1 ? "over" : ""}">${w ? pct(w) : ""}</span></button>`;
   }).join("");
   [...$("evlist").children].forEach((b) => (b.onclick = () => select(D[fam].find((e) => e.id === b.dataset.id))));
-  $("listNote").textContent = `${list.length} of ${D[fam].length} events. ${fam === "p6" ? "Loading is the certified worst case without action." : "Loading is the worst after the outage, before any action."}${fam === "p1" ? " Ratings are 1.25× each line's largest N-1 branch-outage flow, so no branch P1 goes over 80 %; generator trips can." : ""}`;
+  const by = D.summary.p6.by_family;
+  $("listNote").textContent = `${list.length} of ${D[fam].length} events. ${fam === "p6" ? `${by ? `${by.BB} line pairs, ${by.GB} generator + line, ${by.GG} generator + generator. ` : ""}Loading is the certified worst case without action.` : "Loading is the worst after the outage, before any action."}${fam === "p1" ? " Ratings are 1.25× each line's largest N-1 branch-outage flow, so no branch P1 goes over 80 %; generator trips can." : ""}`;
 }
 function renderFamily() {
   if (!FAMILIES[fam]?.assume.includes(assume)) fam = assume === "none" ? "p6" : "p6_first";
@@ -474,6 +501,11 @@ $("theme").onclick = () => {
 };
 
 D = await (await fetch(`data/ctg/${CASE}.json`)).json();
+if (D.p6_mixed) { // Part A: the bounding set over branches and generators replaces the branch-only one
+  D.p6 = D.p6_mixed;
+  const x = D.summary.p6_mixed;
+  D.summary.p6 = { ...x, pairs: x.pairs_total };
+}
 nl = D.branches.length; nb = D.buses.length; rate = D.branches.map((b) => b.rate);
 $("dlJson").href = `data/ctg/${CASE}.json`;
 $("rule").textContent = D.rating_rule; $("kappa").textContent = D.kappa;
@@ -481,7 +513,7 @@ $("sBuses").textContent = nb; $("sCircuits").textContent = nl;
 function lede() {
   const p6 = D.summary.p6, cs = D.summary.corrective?.statuses ?? {};
   $("lede").textContent = (assume === "none"
-    ? `With no redispatch between the outages, P6 screening of ${D.title} found ${p6.bounding_set} pairs, out of ${p6.pairs.toLocaleString()}, that set every worst-case line flow, with ${p6.reduction}× fewer evaluations than brute force.`
+    ? `With no redispatch between the outages, P6 screening of ${D.title} found ${p6.bounding_set} pairs, out of ${p6.pairs.toLocaleString()} pairs of lines, transformers and generators, that set every worst-case line flow, with ${p6.reduction}× fewer evaluations than brute force.`
     : `With corrective redispatch after the first outage, ${(cs.secure_no_action ?? 0) + (cs.secure_redispatch ?? 0) + (cs.secure_with_load_loss ?? 0)} of ${D.p6_first.length} first outages of ${D.title} are proven secure and ${cs.insecure ?? 0} proven insecure.`)
     + ssoLede(D.summary.sso);
 }

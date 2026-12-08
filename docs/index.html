@@ -20,6 +20,7 @@
   .pill.secure { color:var(--ok); border-color:color-mix(in srgb, var(--ok) 45%, transparent); }
   .pill.insecure { color:var(--bad); border-color:color-mix(in srgb, var(--bad) 45%, transparent); }
   .pill.shed { color:var(--warn); border-color:color-mix(in srgb, var(--warn) 45%, transparent); }
+  .pill.gen { color:#e0b44c; border-color:color-mix(in srgb, #e0b44c 45%, transparent); }
   .pill.sso { color:#9b8cff; border-color:color-mix(in srgb, #9b8cff 45%, transparent); }
   nav.top a { color:var(--mute); font-size:12px; text-decoration:none; margin-right:10px; }
   nav.top a:hover { color:var(--ink); }
@@ -150,10 +151,10 @@
 <dialog class="intro" id="intro">
   <h2>N-1-1 contingency screening, without the brute force</h2>
   <p class="paper">Live demo for <i>N-1-1 Bounding Sets Beyond Branches in Linear Network Models</i>, on the IEEE 118-bus system.</p>
-  <p>NERC TPL-001 category P6 asks what happens when two elements are lost one after the other. On this system that is 15,502 pairs. Instead of solving every pair, the method bounds what any pair could do to each line and searches only until the worst case is proven. A small <b>bounding set</b> of pairs sets every worst-case flow, and every other pair is excluded with a certificate.</p>
+  <p>NERC TPL-001 category P6 asks what happens when two elements are lost one after the other. Counting lines, transformers and generators, this system has 26,491 such pairs. Instead of solving every pair, the method bounds what any pair could do to each line and searches only until the worst case is proven. A small <b>bounding set</b> of pairs sets every worst-case flow, and every other pair is excluded with a certificate.</p>
   <ol>
     <li><b>P6 assumption</b>: choose <i>No redispatch</i> (outages back to back) or <i>Corrective redispatch</i> (generators move after the first outage). Planners differ, so the two are separate results.</li>
-    <li><b>Events</b>: pick a bounding pair, a first outage, or a single contingency and watch it replay on the map.</li>
+    <li><b>Events</b>: pick a bounding pair (two lines, a generator and a line, or two generators), a first outage, or a single contingency and watch it replay on the map. A lost generator's output is picked up by the other units in proportion to their output.</li>
     <li><b>What-if</b>: click any line on the map to take it out yourself (up to two).</li>
   </ol>
   <p>All flows are computed in your browser from the same linear model the screening used.</p>
