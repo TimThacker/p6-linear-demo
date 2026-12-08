@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>N-1-1 bounding sets: live demo</title>
+<meta name="description" content="Interactive N-1-1 contingency screening on the IEEE 118-bus system: minimum bounding sets with and without corrective redispatch, in a linear (DC) network model.">
+<link rel="stylesheet" href="gridview/gridview.css">
+<style>
+  .search { width:100%; background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:7px 10px; color:var(--ink); margin-bottom:6px; }
+  .evlist { max-height:300px; overflow:auto; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+  .evlist button { display:grid; grid-template-columns:1fr auto auto; gap:8px; width:100%; text-align:left; border:0; border-bottom:1px solid var(--line);
+                   background:none; padding:6px 10px; cursor:pointer; font-size:12.5px; color:var(--ink); align-items:center; }
+  .evlist button:last-child { border-bottom:0; }
+  .evlist button:hover { background:var(--panel2); }
+  .evlist button.on { background:color-mix(in srgb, var(--accent) 16%, transparent); }
+  .evlist .ld { font-variant-numeric:tabular-nums; color:var(--mute); }
+  .evlist .ld.over { color:var(--bad); }
+  .pill { font-size:10.5px; border-radius:9px; padding:1px 7px; border:1px solid var(--line); color:var(--mute); white-space:nowrap; }
+  .pill.secure { color:var(--ok); border-color:color-mix(in srgb, var(--ok) 45%, transparent); }
+  .pill.insecure { color:var(--bad); border-color:color-mix(in srgb, var(--bad) 45%, transparent); }
+  .pill.shed { color:var(--warn); border-color:color-mix(in srgb, var(--warn) 45%, transparent); }
+  .pill.sso { color:#9b8cff; border-color:color-mix(in srgb, #9b8cff 45%, transparent); }
+  nav.top a { color:var(--mute); font-size:12px; text-decoration:none; margin-right:10px; }
+  nav.top a:hover { color:var(--ink); }
+  .whatif { margin-top:8px; }
+  .seg button:disabled { opacity:.4; cursor:not-allowed; }
+  .options table { width:100%; font-size:11.5px; border-collapse:collapse; }
+  .options td { padding:3px 4px; border-bottom:1px solid var(--line); vertical-align:top; color:var(--mute); }
+  .options td b { color:var(--ink); font-weight:600; }
+  #tabs button[data-t="sso"] { display:none; }
+  dialog.intro { max-width:620px; width:calc(100% - 32px); border:1px solid var(--line); border-radius:14px; background:var(--panel); color:var(--ink); padding:22px 24px; line-height:1.5; }
+  dialog.intro::backdrop { background:rgba(0,0,0,.55); backdrop-filter:blur(2px); }
+  dialog.intro h2 { margin:0 0 4px; font-size:20px; }
+  dialog.intro .paper { color:var(--mute); font-size:13px; margin:0 0 14px; }
+  dialog.intro p, dialog.intro li { font-size:14px; }
+  dialog.intro ol { padding-left:20px; margin:8px 0 14px; }
+  dialog.intro .row { display:flex; gap:10px; justify-content:flex-end; align-items:center; margin-top:6px; }
+  dialog.intro .row button { width:auto; flex:none; padding:8px 22px; margin:0; }
+  dialog.intro .row span { margin-right:auto; color:var(--mute); font-size:12px; }
+  #about { font-size:12px; }
+  #table { overflow-x:auto; }
+  @media (max-width: 640px) {
+    nav.top .tag, #schemes { display:none; }
+    nav.top { gap:8px; }
+    dialog.intro { padding:18px 16px; }
+    dialog.intro h2 { font-size:18px; }
+  }
+</style>
+<script type="importmap">
+  { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                 "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div class="page">
+  <nav class="top">
+    <div class="brand"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 12h4l3-7 4 14 3-7h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <b>N-1-1 bounding sets</b><span class="tag">live demo · IEEE 118-bus · DC</span></div>
+    <div class="gv-navr"><button id="about" class="ghost" title="About this demo">About</button><div id="schemes"></div><button id="theme" class="icon" title="Light / dark">◐</button></div>
+  </nav>
+
+  <div class="layout">
+    <section class="controls">
+      <h1><em>N-1-1</em> Contingency Analysis</h1>
+      <p class="lede" id="lede">Loading…</p>
+
+      <div class="label">P6 ASSUMPTION</div>
+      <div class="seg" id="assume"></div>
+      <p class="hint" id="assumeHint"></p>
+      <details class="served"><summary>Study options</summary><div class="options" id="options"></div></details>
+
+      <div class="label">EVENTS</div>
+      <div class="seg" id="family"></div>
+      <p class="hint" id="familyHint"></p>
+      <input class="search" id="search" placeholder="Filter by bus number, e.g. 89">
+      <div class="evlist" id="evlist"></div>
+      <p class="hint" id="listNote"></p>
+
+      <div class="label">PLAYBACK</div>
+      <div class="fields">
+        <label class="field"><span>Speed</span><select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+        <label class="field"><span>Sort</span><select id="sort"><option value="load" selected>worst loading</option><option value="name">bus number</option></select></label>
+      </div>
+      <button id="run" class="primary">Replay event</button>
+      <p class="hint whatif">What-if: click any line on the map to take it out (two at most); click again to restore. <a href="#" id="clearWhatif">Clear</a></p>
+      <details class="served"><summary>What is being shown</summary>
+        <p id="shown">The DC model the screening used (p6bound): base flows from the case's dispatch, line outage distribution factors for outages, and power transfer distribution factors for redispatch. Ratings follow the screening's rule, <span id="rule"></span>. Loading is a fraction of the normal rating. Line colours mark limits the way TPL-001 applies them: in the base case the normal rating (amber from 90 %, red past 100 %); after an outage the emergency limit, κ = <span id="kappa"></span> times the normal rating (amber past 100 %, red past κ). The colour-scheme bar at the top switches the colours used within limits. Every bounding pair's certified overload is replayed from the same matrices when the data is exported, and the export stops if any differs. Bus layout is Kamada-Kawai, since the case has no coordinates.</p>
+      </details>
+    </section>
+
+    <div class="stagecol">
+    <section class="stage" id="stage">
+      <div id="view"></div>
+      <div class="vignette"></div>
+      <div class="ov-head">
+        <div class="kicker" id="kicker">CONTINGENCY</div>
+        <h2 id="title">Choose an event</h2>
+        <div class="sub" id="subtitle"></div>
+        <div class="bar"><i id="progress"></i></div>
+        <div class="badges" id="badges"></div>
+      </div>
+      <div class="ov-stats">
+        <div><span>BUSES</span><b id="sBuses">–</b></div>
+        <div><span>CIRCUITS</span><b id="sCircuits">–</b></div>
+        <div><span>OUT</span><b id="sOut">–</b></div>
+        <div><span>MAX LOADING</span><b id="sMax">–</b></div>
+      </div>
+      <div class="ov-right">
+        <div class="seg small" id="modes"><button data-m="3d" class="on">3D</button><button data-m="2d">2D</button><button data-m="oneline">One-line</button></div>
+        <details class="legend-box"><summary>Legend</summary><div class="legend" id="legend"></div></details>
+      </div>
+      <div class="ov-zoom">
+        <button class="icon" id="zin">+</button><button class="icon" id="zout">−</button><button class="icon" id="zfit" title="Fit">⤢</button><button class="icon" id="zspin" title="Turntable (3D)">⟳</button><button class="icon" id="zfull" title="Full screen">⛶</button>
+      </div>
+      <div class="ov-bottom"><div class="timeline" id="timeline"></div></div>
+      <div class="ov-play"><button class="icon" id="play" title="Play / pause">❚❚</button><button class="icon" id="replay" title="Replay">↻</button></div>
+      <div class="toast" id="toast">Pinch or Ctrl + scroll to zoom</div>
+      <div class="tip" id="tip"></div>
+    </section>
+    <div id="scope"></div>
+    </div>
+  </div>
+
+  <section class="result" id="result">
+    <div class="rhead">
+      <div><h3 id="rTitle">Result</h3><p id="verdictText">Choose an event.</p></div>
+      <div class="rlinks"><a id="dlJson" class="ghost" download>↓ Data .json</a><button id="copyLink" class="ghost">Copy link</button></div>
+    </div>
+    <div class="checks" id="checks"></div>
+    <div class="metrics" id="metrics"></div>
+    <div class="cost">
+      <div class="label" id="screenLabel">THE SCREEN THAT FOUND IT</div>
+      <div class="metrics" id="screen"></div>
+    </div>
+    <div class="twocol">
+      <div class="card"><div class="label" id="chart1Label">WORST LOADING AT EACH STAGE · % of normal rating</div><svg id="stageChart" viewBox="0 0 520 220"></svg></div>
+      <div class="card"><div class="label" id="chart2Label">CORRECTIVE REDISPATCH · MW by bus</div><svg id="rdChart" viewBox="0 0 520 220"></svg></div>
+    </div>
+    <div class="tabs" id="tabs"><button data-t="lines" class="on">Most-loaded lines</button><button data-t="redispatch" id="tab2">Redispatch</button><button data-t="sso">SSO / EMT</button><button data-t="cert">Certificate</button><button data-t="events">All events</button></div>
+    <div class="table" id="table"></div>
+    <div class="how" id="how">
+      <div><div class="k">01 · bound</div><b>Search the pairs, not all of them</b><p>For every monitored line and direction, a bound on what any pair of outages could do lets the search stop early. The pairs that set a worst case form the bounding set.</p></div>
+      <div><div class="k">02 · adjust, or not</div><b>Two assumptions, two answers</b><p>TPL-001 P6 allows a system adjustment after the first outage, and planners differ. With no redispatch the outages run back to back; with corrective redispatch an SC-OPF finds generator moves (within a ramp limit) that keep every second outage under the emergency rating. Each assumption has its own results.</p></div>
+      <div><div class="k">03 · verdict</div><b>Certified, then written to .con</b><p>Each event keeps the certificate that set its status, so every exclusion can be checked. Each assumption has its own results, and they are never mixed.</p></div>
+    </div>
+  </section>
+  <footer id="foot">Companion demo to <i>N-1-1 Bounding Sets Beyond Branches in Linear Network Models: Injection Elements, Adjustment, and Corrective Redispatch</i><span id="paperLink"></span>. Public IEEE test system only; linear (DC) screening model. Everything is computed in your browser from the exported model.</footer>
+</div>
+<dialog class="intro" id="intro">
+  <h2>N-1-1 contingency screening, without the brute force</h2>
+  <p class="paper">Live demo for <i>N-1-1 Bounding Sets Beyond Branches in Linear Network Models</i>, on the IEEE 118-bus system.</p>
+  <p>NERC TPL-001 category P6 asks what happens when two elements are lost one after the other. On this system that is 15,502 pairs. Instead of solving every pair, the method bounds what any pair could do to each line and searches only until the worst case is proven. A small <b>bounding set</b> of pairs sets every worst-case flow, and every other pair is excluded with a certificate.</p>
+  <ol>
+    <li><b>P6 assumption</b>: choose <i>No redispatch</i> (outages back to back) or <i>Corrective redispatch</i> (generators move after the first outage). Planners differ, so the two are separate results.</li>
+    <li><b>Events</b>: pick a bounding pair, a first outage, or a single contingency and watch it replay on the map.</li>
+    <li><b>What-if</b>: click any line on the map to take it out yourself (up to two).</li>
+  </ol>
+  <p>All flows are computed in your browser from the same linear model the screening used.</p>
+  <div class="row"><span>Drag to orbit · scroll or pinch to zoom</span><button class="primary" id="introGo">Explore</button></div>
+</dialog>
+<script type="module">
+  const PAPER_URL = ""; // set to the paper's public link (arXiv/DOI) when available
+  if (PAPER_URL) document.getElementById("paperLink").innerHTML = ` (<a href="${PAPER_URL}">paper</a>)`;
+  const intro = document.getElementById("intro");
+  const seen = new URLSearchParams(location.search).has("ev") || localStorage.getItem("p6demo.intro") === "1";
+  document.getElementById("introGo").onclick = () => intro.close();
+  intro.addEventListener("close", () => localStorage.setItem("p6demo.intro", "1"));
+  document.getElementById("about").onclick = () => intro.showModal();
+  if (!seen) intro.showModal();
+  import("./ctg.js");
+</script>
+</body>
+</html>
